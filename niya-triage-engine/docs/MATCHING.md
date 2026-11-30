@@ -30,7 +30,7 @@ Hard gates (active, capacity, qualifications, client type…)
 Score every eligible expert (0–100%)
         │
         ▼
-Show only ≥ 50% matches, colour-coded, ranked highest first
+Hide weak matches internally, show the rest ranked with Strong fit / Fair fit labels (never show %)
 ```
 
 ---
@@ -125,23 +125,26 @@ people.
 
 ## 5. What the person sees on screen
 
-| Match % | Colour | Shown? |
-| --- | --- | --- |
-| **80% and above** | Green — “strong fit” | Yes |
-| **50% – 79%** | Orange — “fair fit” | Yes |
-| **Below 50%** | — | **Not shown** |
+Scores are computed internally. **Users never see a percentage** — not on cards,
+not in legends, not in empty-state copy.
+
+| Internal score | Label shown | Colour | Shown? |
+| --- | --- | --- | --- |
+| **Above 75%** | Strong fit | Green | Yes |
+| **50% – 75%** | Fair fit | Orange | Yes |
+| **Below 50%** | — | — | **Not shown** |
 
 Each card shows:
 
 - Name, credentials, strengths  
-- **Match %** pill (green or orange)  
+- **Strong fit** or **Fair fit** pill (no number)  
 - “Closest match” on the top-ranked person  
 - Languages, timezone, years of experience  
 - Session fee (display only; not used in ranking)  
 - Button to see that expert’s times  
 
-If nobody is ≥ 50%, we say we could not find a strong enough match and invite
-them to rephrase or wait for the team.
+If nobody clears the internal floor, we say we could not find a close enough fit
+and invite them to rephrase or wait for the team.
 
 ---
 
@@ -163,14 +166,14 @@ them to rephrase or wait for the team.
 
 **Ranking (real experts)**
 
-| Rank | Expert | Approx. match | Band | Why |
-| --- | --- | --- | --- | --- |
-| 1 | **Jayashree Venkataraman** | ~87% | Green | Highest conflict experience; both required tags |
-| 2 | **Nidhi Lal** | ~85% | Green | Same tags; slightly lower conflict score / availability |
-| 3 | Yashaswini Devanathan | ~73% | Orange | Workplace stress yes; **missing** `leadership_conflict` |
-| 4 | Venkataramen Janaki | ~71% | Orange | Clinical workplace stress; **missing** `leadership_conflict` |
+| Rank | Expert | Label shown | Why |
+| --- | --- | --- | --- |
+| 1 | **Jayashree Venkataraman** | Strong fit | Highest conflict experience; both required tags |
+| 2 | **Nidhi Lal** | Strong fit | Same tags; slightly lower conflict score / availability |
+| 3 | Yashaswini Devanathan | Fair fit | Workplace stress yes; **missing** `leadership_conflict` |
+| 4 | Venkataramen Janaki | Fair fit | Clinical workplace stress; **missing** `leadership_conflict` |
 
-**What displays:** all four (all ≥ 50%), Jayashree first with green “Closest match”.
+**What displays:** all four (all clear the internal floor), Jayashree first with green “Strong fit” + “Closest match”.
 
 ---
 
@@ -198,12 +201,12 @@ Engine appends clarifying text, e.g.
 
 **Ranking**
 
-| Rank | Expert | Approx. match | Band | Why |
-| --- | --- | --- | --- | --- |
-| 1 | **Venkataramen Janaki** | ~83% | Green | Only expert with `couples_therapy` + high relationship experience |
-| 2–4 | Others | often &lt; 50% or low orange | Hidden or low | Missing `couples_therapy` |
+| Rank | Expert | Label shown | Why |
+| --- | --- | --- | --- |
+| 1 | **Venkataramen Janaki** | Strong fit | Only expert with `couples_therapy` + high relationship experience |
+| 2–4 | Others | Fair fit or hidden | Missing `couples_therapy` |
 
-**What displays:** Janaki first (green). Others only if still ≥ 50%.
+**What displays:** Janaki first (Strong fit). Others only if they clear the internal floor.
 
 **If they had written clearly from the start**  
 (`I am having relationship problems with my partner`) → no clarify step; same
@@ -218,7 +221,7 @@ category and Janaki still first.
 
 → Clarifying options (work / home / anxiety / sleep)  
 → After “Work or studies”, classification leans toward work/academic pressure  
-→ Shortlist coloured by ≥50% / ≥80% rules as above  
+→ Shortlist labelled Strong fit / Fair fit (no percentages)  
 
 ---
 

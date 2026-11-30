@@ -120,8 +120,11 @@ def _parse_shortlist(raw: str) -> List[tuple]:
 
 
 def _match_band(percent: int) -> str:
-    """CSS band for the match pill: strong (>=80), fair (50-79), weak (<50)."""
-    if percent >= 80:
+    """CSS band for the fit pill: strong (>75), fair (50-75), weak (<50).
+
+    Percentages are never shown to the user — only these labels.
+    """
+    if percent > 75:
         return "strong"
     if percent >= 50:
         return "fair"
@@ -549,13 +552,16 @@ def result_page(
         price, currency = prices.get(
             counsellor_id, (settings.SESSION_PRICE_MINOR, settings.SESSION_CURRENCY)
         )
+        band = _match_band(percent) if percent else "fair"
         shortlist.append(
             {
                 "counsellor": counsellor,
                 "price_minor": price,
                 "currency": currency,
-                "match_percent": percent,
-                "match_band": _match_band(percent),
+                "match_band": band,
+                "match_label": (
+                    "Strong fit" if band == "strong" else "Fair fit"
+                ),
             }
         )
 

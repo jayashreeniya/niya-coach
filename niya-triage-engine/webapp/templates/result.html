@@ -73,10 +73,10 @@
   <h2>Experts who can help</h2>
   {% if shortlist %}
     <p class="small muted">
-      Showing experts with at least a 50% match, ordered by fit.
+      Experts ordered by how closely they fit what you described.
       <span class="match-legend">
-        <span class="pill match strong">80%+</span> strong fit
-        <span class="pill match fair">50–79%</span> fair fit
+        <span class="pill match strong">Strong fit</span>
+        <span class="pill match fair">Fair fit</span>
       </span>
       Fees are set by each expert and do not affect that order.
     </p>
@@ -91,9 +91,7 @@
           </div>
           <div class="meta small muted">{{ counsellor.credentials }}</div>
           <div style="margin-top:8px">
-            {% if item.match_percent %}
-              <span class="pill match {{ item.match_band }}">{{ item.match_percent }}% match</span>
-            {% endif %}
+            <span class="pill match {{ item.match_band }}">{{ item.match_label }}</span>
             {% if loop.first %}
               <span class="pill tag">Closest match</span>
             {% endif %}
@@ -117,8 +115,8 @@
     {% endfor %}
   {% else %}
     <div class="notice warn">
-      We could not find a strong enough match (50% or above) right now. Our team
-      has been notified and will find someone for you.
+      We could not find a close enough fit right now. Our team has been notified
+      and will find someone for you.
       <a href="/intake">Try describing it differently</a>.
     </div>
   {% endif %}
