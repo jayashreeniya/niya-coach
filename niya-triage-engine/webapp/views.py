@@ -20,6 +20,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from niya_triage import IntakeRequest, triage
+from niya_triage.clarify import (
+    apply_option,
+    filter_display_matches,
+    option_by_id,
+    prompt_for,
+)
 from niya_triage.contact import normalise_phone
 from niya_triage.emergency import resources_for, supported_countries
 from niya_triage.redact import redact_for_audit
@@ -84,6 +90,44 @@ def _load_case(session: Session, account: Account, case_ref: str) -> Optional[Tr
     )
 
 
+def _encode_shortlist(matches) -> str:
+    """Persist rank order with percent scores: `E001:87,E002:84`."""
+    parts = []
+    for match in filter_display_matches(matches):
+        percent = int(round(float(match.score) * 100))
+        parts.append(f"{match.counsellor_id}:{percent}")
+    return ",".join(parts)
+
+
+def _parse_shortlist(raw: str) -> List[tuple]:
+    """Return [(ref, percent), ...] from stored shortlist_ids."""
+    entries: List[tuple] = []
+    for part in (raw or "").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if ":" in part:
+            ref, score_text = part.rsplit(":", 1)
+            try:
+                percent = int(score_text)
+            except ValueError:
+                percent = 0
+            entries.append((ref.strip(), percent))
+        else:
+            # Legacy rows before scores were stored.
+            entries.append((part, 0))
+    return entries
+
+
+def _match_band(percent: int) -> str:
+    """CSS band for the match pill: strong (>=80), fair (50-79), weak (<50)."""
+    if percent >= 80:
+        return "strong"
+    if percent >= 50:
+        return "fair"
+    return "weak"
+
+
 def _was_offered(case: TriageCase, counsellor_id: str) -> bool:
     """Was this counsellor among those the engine judged eligible for this case?
 
@@ -94,7 +138,39 @@ def _was_offered(case: TriageCase, counsellor_id: str) -> bool:
     point of the gates, and until now nothing stopped a hand-typed URL from
     walking straight past them to the booking form.
     """
-    return counsellor_id in {ref for ref in case.shortlist_ids.split(",") if ref}
+    return counsellor_id in {ref for ref, _percent in _parse_shortlist(case.shortlist_ids)}
+
+
+def _run_intake(account: Account, session: Session, text: str, desired_timing: str) -> TriageCase:
+    result = triage(
+        IntakeRequest(
+            text=text,
+            country=account.country or "unknown",
+            timezone=account.timezone,
+            user_type="student",
+            preferred_languages=account.languages or ["english"],
+            desired_timing=desired_timing,
+        ),
+        repository=roster.repository(session),
+        log=True,
+    )
+    case = TriageCase(
+        case_ref=result.case_id,
+        account_id=account.id,
+        primary_category=result.primary_category,
+        secondary_categories=",".join(result.secondary_categories),
+        urgency=result.urgency.value,
+        confidence=int(round(result.confidence_score * 100)),
+        pathway=result.recommended_pathway,
+        risk_flags=",".join(result.risk_flags),
+        safety_blocked=bool(result.safety and result.safety.block_automated_pathway),
+        human_review_required=result.human_review_required,
+        redacted_text=redact_for_audit(text)[:4000],
+        shortlist_ids=_encode_shortlist(result.shortlist),
+    )
+    session.add(case)
+    session.commit()
+    return case
 
 
 # ---------------------------------------------------------------------------
@@ -356,7 +432,9 @@ def submit_intake(
     if not text.strip():
         return RedirectResponse("/intake", status_code=303)
 
-    result = triage(
+    # Safety still runs first inside triage. Clarifying questions are only for
+    # broad wording — never for a crisis pathway.
+    preview = triage(
         IntakeRequest(
             text=text,
             country=account.country or "unknown",
@@ -365,34 +443,80 @@ def submit_intake(
             preferred_languages=account.languages or ["english"],
             desired_timing=desired_timing,
         ),
-        # Read fresh from the database, so a counsellor onboarded or deactivated
-        # in the admin portal takes effect on the next intake, not the next
-        # restart.
         repository=roster.repository(session),
-        log=True,
+        log=False,
     )
+    prompt = prompt_for(text, preview)
+    if prompt is not None and not (
+        preview.safety and preview.safety.block_automated_pathway
+    ):
+        return _page(
+            request,
+            "clarify.html",
+            account,
+            text=text,
+            desired_timing=desired_timing,
+            prompt=prompt,
+        )
 
-    case = TriageCase(
-        case_ref=result.case_id,
-        account_id=account.id,
-        primary_category=result.primary_category,
-        secondary_categories=",".join(result.secondary_categories),
-        urgency=result.urgency.value,
-        confidence=int(round(result.confidence_score * 100)),
-        pathway=result.recommended_pathway,
-        risk_flags=",".join(result.risk_flags),
-        safety_blocked=bool(result.safety and result.safety.block_automated_pathway),
-        human_review_required=result.human_review_required,
-        # The raw text is never stored. `redact_for_audit` strips phone numbers,
-        # emails and street-level locations but does NOT detect personal names,
-        # so the stored text can still contain a name someone typed. The UI copy
-        # says exactly that rather than promising more than this delivers.
-        redacted_text=redact_for_audit(text)[:4000],
-        shortlist_ids=",".join(match.counsellor_id for match in result.shortlist),
+    case = _run_intake(account, session, text, desired_timing)
+    return RedirectResponse(f"/result/{case.case_ref}", status_code=303)
+
+
+@router.post("/clarify", response_class=HTMLResponse)
+def submit_clarify(
+    request: Request,
+    account: Account = Depends(require_account),
+    session: Session = Depends(db.get_session),
+    text: str = Form(...),
+    desired_timing: str = Form("flexible"),
+    prompt_id: str = Form(...),
+    option_id: str = Form(""),
+    skip: str = Form(""),
+):
+    """Narrow a broad intake, then create the case and shortlist."""
+    original = text.strip()
+    if not original:
+        return RedirectResponse("/intake", status_code=303)
+
+    if skip:
+        case = _run_intake(account, session, original, desired_timing)
+        return RedirectResponse(f"/result/{case.case_ref}", status_code=303)
+
+    # Rebuild the prompt from the original text so a forged option id cannot
+    # invent an unrelated clarifying append.
+    preview = triage(
+        IntakeRequest(
+            text=original,
+            country=account.country or "unknown",
+            timezone=account.timezone,
+            user_type="student",
+            preferred_languages=account.languages or ["english"],
+            desired_timing=desired_timing,
+        ),
+        repository=roster.repository(session),
+        log=False,
     )
-    session.add(case)
-    session.commit()
+    prompt = prompt_for(original, preview)
+    if prompt is None or prompt.id != prompt_id:
+        case = _run_intake(account, session, original, desired_timing)
+        return RedirectResponse(f"/result/{case.case_ref}", status_code=303)
 
+    option = option_by_id(prompt, option_id)
+    if option is None:
+        return _page(
+            request,
+            "clarify.html",
+            account,
+            text=original,
+            desired_timing=desired_timing,
+            prompt=prompt,
+            error="Please choose one of the options below.",
+            status_code=400,
+        )
+
+    clarified = apply_option(original, option)
+    case = _run_intake(account, session, clarified, desired_timing)
     return RedirectResponse(f"/result/{case.case_ref}", status_code=303)
 
 
@@ -414,7 +538,9 @@ def result_page(
     prices = roster.price_map(session)
 
     shortlist = []
-    for counsellor_id in case.shortlist_ids.split(","):
+    for counsellor_id, percent in _parse_shortlist(case.shortlist_ids):
+        if percent and percent < 50:
+            continue
         counsellor = repository.get(counsellor_id) if counsellor_id else None
         if counsellor is None:
             # Shortlisted earlier, deactivated since. Dropping it is better than
@@ -424,7 +550,13 @@ def result_page(
             counsellor_id, (settings.SESSION_PRICE_MINOR, settings.SESSION_CURRENCY)
         )
         shortlist.append(
-            {"counsellor": counsellor, "price_minor": price, "currency": currency}
+            {
+                "counsellor": counsellor,
+                "price_minor": price,
+                "currency": currency,
+                "match_percent": percent,
+                "match_band": _match_band(percent),
+            }
         )
 
     return _page(

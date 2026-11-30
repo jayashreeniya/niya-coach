@@ -385,6 +385,68 @@ input:focus, select:focus, textarea:focus {
 .pill.critical { background: #ffedee; color: var(--danger); }
 .pill.tag      { background: var(--purple-pale); color: var(--purple); text-transform: none; letter-spacing: 0; font-weight: 600; }
 
+/* Match strength on the shortlist: green = strong, orange = fair. */
+.pill.match {
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 600;
+}
+.pill.match.strong {
+  background: #e7f7ea;
+  color: #157a2a;
+  border: 1px solid #b7e3c0;
+}
+.pill.match.fair {
+  background: #fff4e5;
+  color: #9a5b00;
+  border: 1px solid #f0d2a0;
+}
+.match-legend {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-left: 4px;
+}
+.match-card.strong {
+  border-color: #b7e3c0;
+  box-shadow: 0 0 0 1px rgba(17, 165, 40, 0.08);
+}
+.match-card.fair {
+  border-color: #f0d2a0;
+}
+
+.option-list {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 18px;
+}
+.option-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 0;
+  padding: 14px 16px;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+  font-weight: 500;
+  min-height: 52px;
+}
+.option-card:has(input:checked) {
+  border-color: var(--purple);
+  background: var(--purple-pale);
+}
+.option-card input {
+  margin-top: 3px;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--purple);
+  flex: 0 0 auto;
+}
+.option-card span { min-width: 0; }
+
 .status { font-weight: 600; font-size: 14px; }
 .status.confirmed { color: var(--ok); }
 .status.held      { color: var(--warn); }

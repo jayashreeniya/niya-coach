@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% set active = 'intake' %}
+{% block title %}A little more detail - {{ app_name }}{% endblock %}
+
+{% block content %}
+<h1>{{ prompt.question }}</h1>
+<p class="lede">{{ prompt.hint }}</p>
+
+{% if error %}
+  <div class="notice error">{{ error }}</div>
+{% endif %}
+
+<div class="card tight">
+  <p class="tiny muted" style="margin:0 0 6px">You wrote</p>
+  <p class="small" style="margin:0">{{ text }}</p>
+</div>
+
+<form method="post" action="/clarify">
+  <input type="hidden" name="text" value="{{ text }}">
+  <input type="hidden" name="desired_timing" value="{{ desired_timing }}">
+  <input type="hidden" name="prompt_id" value="{{ prompt.id }}">
+
+  <div class="option-list">
+    {% for option in prompt.options %}
+      <label class="option-card">
+        <input type="radio" name="option_id" value="{{ option.id }}" required>
+        <span>{{ option.label }}</span>
+      </label>
+    {% endfor %}
+  </div>
+
+  <button class="btn" type="submit">Show matching experts</button>
+</form>
+
+<form method="post" action="/clarify" style="margin-top:12px">
+  <input type="hidden" name="text" value="{{ text }}">
+  <input type="hidden" name="desired_timing" value="{{ desired_timing }}">
+  <input type="hidden" name="prompt_id" value="{{ prompt.id }}">
+  <input type="hidden" name="skip" value="1">
+  <button class="btn quiet" type="submit">Skip and show matches anyway</button>
+</form>
+
+<p style="margin-top:20px">
+  <a class="backlink" href="/intake">Describe it differently</a>
+</p>
+{% endblock %}

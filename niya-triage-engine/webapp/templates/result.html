@@ -56,8 +56,8 @@
 
     {% if case.confidence < 55 %}
       <div class="notice info small" style="margin-bottom:0">
-        We are not certain we have read this correctly. The counsellors below are
-        a reasonable starting point, and whoever you speak to will work it out
+        We are not certain we have read this correctly. The experts below are a
+        reasonable starting point, and whoever you speak to will work it out
         with you properly.
       </div>
     {% endif %}
@@ -70,35 +70,35 @@
     </div>
   {% endif %}
 
-  <h2>Counsellors who can help</h2>
+  <h2>Experts who can help</h2>
   {% if shortlist %}
-    {# Everyone eligible is listed, not a top few. Ranking is a suggestion about
-       fit; it is not a good enough reason to withhold someone a client might
-       have chosen on fee, language, or simply liking the look of them. #}
     <p class="small muted">
-      All {{ shortlist|length }} counsellors available for what you described,
-      in order of how closely they match: what you wrote, the languages you
-      speak, and who has time near when you want it. Fees are set by each
-      counsellor and do not affect that order. Anyone on this list can take
-      this on, so choose whoever feels right.
+      Showing experts with at least a 50% match, ordered by fit.
+      <span class="match-legend">
+        <span class="pill match strong">80%+</span> strong fit
+        <span class="pill match fair">50–79%</span> fair fit
+      </span>
+      Fees are set by each expert and do not affect that order.
     </p>
 
     {% for item in shortlist %}
     {% set counsellor = item.counsellor %}
-    <div class="card tight">
+    <div class="card tight match-card {{ item.match_band }}">
       <div class="row between">
         <div>
           <div class="name" style="font-weight:600;font-size:17px">
             {{ counsellor.display_name }}
           </div>
           <div class="meta small muted">{{ counsellor.credentials }}</div>
-          {% if loop.first %}
-            <span class="pill tag" style="margin-top:6px">Closest match</span>
-          {% endif %}
+          <div style="margin-top:8px">
+            {% if item.match_percent %}
+              <span class="pill match {{ item.match_band }}">{{ item.match_percent }}% match</span>
+            {% endif %}
+            {% if loop.first %}
+              <span class="pill tag">Closest match</span>
+            {% endif %}
+          </div>
         </div>
-        {# Counsellors set their own rates, so the price belongs on the card
-           rather than in one figure at checkout. Seeing it before choosing is
-           the difference between picking someone and being surprised later. #}
         <div class="price">
           <strong>{{ item.price_minor|money(item.currency) }}</strong>
           <span class="tiny muted">60 min</span>
@@ -117,8 +117,9 @@
     {% endfor %}
   {% else %}
     <div class="notice warn">
-      We could not find a good match with availability right now. Our team has
-      been notified and will find someone for you.
+      We could not find a strong enough match (50% or above) right now. Our team
+      has been notified and will find someone for you.
+      <a href="/intake">Try describing it differently</a>.
     </div>
   {% endif %}
 
