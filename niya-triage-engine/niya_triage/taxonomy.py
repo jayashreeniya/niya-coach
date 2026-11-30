@@ -561,6 +561,7 @@ _register(
             ("humiliated me", 2.5),
             ("toxic work place", 3.0),
             ("workplace conflict", 3.0),
+            ("workplace conflicts", 3.0),
             ("workplace bullying", 3.0),
             ("bullied at my workplace", 3.0),
             ("issues with my manager", 3.0),
