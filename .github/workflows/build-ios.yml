@@ -1,0 +1,215 @@
+name: Build iOS IPA
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-14
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install yarn
+        run: npm install -g yarn
+
+      - name: Configure git to use HTTPS instead of SSH
+        run: git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
+
+      - name: Remove problematic scripts from package.json
+        run: |
+          cd front-end
+          node -e "
+            const fs = require('fs');
+            const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            delete pkg.scripts.preinstall;
+            delete pkg.scripts.postinstall;
+            fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2));
+            console.log('Removed preinstall and postinstall scripts');
+          "
+
+      - name: Install dependencies
+        run: |
+          cd front-end
+          yarn install --network-timeout 300000 || yarn install --network-timeout 300000 --no-lockfile
+        env:
+          NODE_OPTIONS: '--max-old-space-size=4096'
+
+      - name: Apply patches
+        working-directory: front-end
+        run: |
+          node << 'NODESCRIPT'
+          const fs = require('fs');
+          const path = require('path');
+
+          // Patch: react-navigation-stack useTheme.js
+          const useThemePath = 'node_modules/react-navigation-stack/lib/module/utils/useTheme.js';
+          if (fs.existsSync(useThemePath)) {
+            const newContent = [
+              "import * as React from 'react';",
+              "const ThemeColors = {",
+              "  light: { header: '#fff', label: '#000', headerBorder: '#ccc' },",
+              "  dark: { header: '#000', label: '#fff', headerBorder: '#333' }",
+              "};",
+              "export default function useTheme() {",
+              "  const theme = 'light';",
+              "  return React.useMemo(function() {",
+              "    var colors = ThemeColors[theme];",
+              "    var dark = theme === 'dark';",
+              "    return { colors: colors, dark: dark };",
+              "  }, [theme]);",
+              "}",
+              ""
+            ].join('\n');
+            fs.writeFileSync(useThemePath, newContent);
+            console.log('APPLIED: useTheme.js rewritten');
+          }
+
+          // Patch: react-native-material-dropdown propTypes
+          var mdBase = 'node_modules/react-native-material-dropdown/node_modules/react-native-material-textfield/src/components';
+          ['affix', 'helper', 'label'].forEach(function(comp) {
+            var target = path.join(mdBase, comp, 'index.js');
+            if (fs.existsSync(target)) {
+              let c = fs.readFileSync(target, 'utf8');
+              c = c.replace(/Animated\.Text\.propTypes?\.style/g, 'Text.propType');
+              c = c.replace("import { Animated } from 'react-native'", "import { Animated, Text } from 'react-native'");
+              c = c.replace("import { View, Animated } from 'react-native'", "import { View, Animated, Text } from 'react-native'");
+              fs.writeFileSync(target, c);
+              console.log('APPLIED: ' + comp + ' propTypes fix');
+            }
+          });
+
+          console.log('All patches processed');
+          NODESCRIPT
+
+      - name: Install CocoaPods
+        run: |
+          cd front-end/packages/mobile/ios
+          pod install --repo-update
+        env:
+          NO_FLIPPER: 1
+
+      - name: Pre-bundle JS assets
+        working-directory: front-end
+        run: |
+          mkdir -p packages/mobile/ios/assets
+          npx react-native bundle \
+            --platform ios \
+            --dev false \
+            --minify false \
+            --entry-file packages/mobile/index.js \
+            --bundle-output packages/mobile/ios/main.jsbundle \
+            --assets-dest packages/mobile/ios/assets \
+            --config packages/mobile/metro.config.js \
+            --reset-cache
+          echo "=== Bundle created ==="
+          ls -lh packages/mobile/ios/main.jsbundle
+
+      - name: Post-process bundle (remove modern syntax for JSC)
+        working-directory: front-end
+        run: |
+          node -e "
+            const babel = require('@babel/core');
+            const fs = require('fs');
+            const bundlePath = 'packages/mobile/ios/main.jsbundle';
+            const code = fs.readFileSync(bundlePath, 'utf8');
+            console.log('Post-processing iOS bundle for JSC compatibility...');
+            const result = babel.transformSync(code, {
+              plugins: [
+                '@babel/plugin-transform-optional-chaining',
+                '@babel/plugin-transform-nullish-coalescing-operator',
+                '@babel/plugin-transform-logical-assignment-operators',
+              ],
+              parserOpts: { allowReturnOutsideFunction: true },
+              babelrc: false,
+              configFile: false,
+              sourceType: 'script',
+            });
+            fs.writeFileSync(bundlePath, result.code);
+            console.log('Bundle post-processed successfully (' + (result.code.length/1024/1024).toFixed(1) + ' MB)');
+          "
+
+      - name: Install Apple certificate and provisioning profile
+        env:
+          BUILD_CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
+          P12_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
+          BUILD_PROVISION_PROFILE_BASE64: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: |
+          CERTIFICATE_PATH=$RUNNER_TEMP/build_certificate.p12
+          PP_PATH=$RUNNER_TEMP/build_pp.mobileprovision
+          KEYCHAIN_PATH=$RUNNER_TEMP/app-signing.keychain-db
+
+          echo -n "$BUILD_CERTIFICATE_BASE64" | base64 --decode -o $CERTIFICATE_PATH
+          echo -n "$BUILD_PROVISION_PROFILE_BASE64" | base64 --decode -o $PP_PATH
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" $KEYCHAIN_PATH
+          security set-keychain-settings -lut 21600 $KEYCHAIN_PATH
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" $KEYCHAIN_PATH
+
+          security import $CERTIFICATE_PATH -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k $KEYCHAIN_PATH
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PASSWORD" $KEYCHAIN_PATH
+          security list-keychain -d user -s $KEYCHAIN_PATH
+
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          cp $PP_PATH ~/Library/MobileDevice/Provisioning\ Profiles
+
+      - name: Build iOS archive
+        working-directory: front-end/packages/mobile/ios
+        run: |
+          xcodebuild -workspace Niya.xcworkspace \
+            -scheme Niya \
+            -sdk iphoneos \
+            -configuration Release \
+            -archivePath $RUNNER_TEMP/Niya.xcarchive \
+            archive \
+            CODE_SIGN_STYLE=Manual \
+            -allowProvisioningUpdates \
+            BUNDLE_JS_ALREADY=1
+        env:
+          BUNDLE_JS_ALREADY: '1'
+
+      - name: Export IPA
+        run: |
+          cat > $RUNNER_TEMP/ExportOptions.plist << EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>method</key>
+              <string>app-store</string>
+              <key>teamID</key>
+              <string>A83VRNK889</string>
+              <key>uploadSymbols</key>
+              <true/>
+              <key>compileBitcode</key>
+              <false/>
+          </dict>
+          </plist>
+          EOF
+
+          xcodebuild -exportArchive \
+            -archivePath $RUNNER_TEMP/Niya.xcarchive \
+            -exportOptionsPlist $RUNNER_TEMP/ExportOptions.plist \
+            -exportPath $RUNNER_TEMP/export
+
+          echo "=== IPA created ==="
+          ls -lh $RUNNER_TEMP/export/*.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: niya-release-ipa
+          path: ${{ runner.temp }}/export/*.ipa
+          retention-days: 30
+
+      - name: Clean up keychain
+        if: always()
+        run: security delete-keychain $RUNNER_TEMP/app-signing.keychain-db || true
