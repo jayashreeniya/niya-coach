@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% set active = 'intake' %}
+{% block title %}{{ counsellor.display_name }} - {{ app_name }}{% endblock %}
+
+{% block content %}
+<p style="margin-top:0">
+  {% if case %}
+    <a class="backlink" href="/result/{{ case.case_ref }}">Back to your matches</a>
+  {% else %}
+    <a class="backlink" href="/appointments">Back</a>
+  {% endif %}
+</p>
+
+<h1 style="margin-bottom:6px">{{ counsellor.display_name }}</h1>
+<p class="lede" style="margin-top:0">{{ counsellor.credentials }}</p>
+
+{% if bio %}
+  <p class="small" style="margin-top:0">{{ bio.headline }}</p>
+{% endif %}
+
+<div class="tiny muted" style="margin-bottom:16px">
+  Speaks {{ counsellor.languages|titles }} ·
+  {{ counsellor.timezone }} ·
+  {{ counsellor.years_experience }} years experience
+</div>
+
+{% if bio %}
+  {% for paragraph in bio.paragraphs %}
+    <p>{{ paragraph }}</p>
+  {% endfor %}
+
+  {% if bio.works_with %}
+    <div class="card tight">
+      <h3 style="margin-top:0">Who {{ counsellor.display_name.split(' ')[0] }} often works with</h3>
+      <ul class="bio-list">
+        {% for item in bio.works_with %}
+          <li>{{ item }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+
+  {% if bio.focus %}
+    <div class="card tight">
+      <h3 style="margin-top:0">People often come for</h3>
+      <ul class="bio-list">
+        {% for item in bio.focus %}
+          <li>{{ item }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+  {% endif %}
+
+  {% if bio.approach %}
+    <div class="card tight">
+      <h3 style="margin-top:0">What it is like to work together</h3>
+      <p class="small" style="margin-bottom:0">{{ bio.approach }}</p>
+    </div>
+  {% endif %}
+
+  {% if bio.quote %}
+    <blockquote class="bio-quote">{{ bio.quote }}</blockquote>
+  {% endif %}
+
+  {% if bio.available_for %}
+    <p class="small muted">{{ bio.available_for }}</p>
+  {% endif %}
+{% else %}
+  <div class="card">
+    <p>{{ counsellor.credentials }}</p>
+    <p class="small" style="margin-bottom:0">{{ counsellor|strengths }}</p>
+  </div>
+{% endif %}
+
+{% if case and not case.safety_blocked %}
+  <a class="btn" href="/book/{{ case.case_ref }}/{{ counsellor.id }}">
+    See {{ counsellor.display_name.split(' ')[0] }}'s times
+  </a>
+{% endif %}
+{% endblock %}
