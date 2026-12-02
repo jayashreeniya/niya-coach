@@ -41,36 +41,7 @@
 
 {% else %}
 
-  <h1>Here is what we think would help.</h1>
-
-  <div class="card">
-    <div class="row between" style="margin-bottom:10px">
-      <span class="pill tag">{{ case.primary_category.replace('_', ' ')|title }}</span>
-      <span class="pill {{ case.urgency }}">{{ case.urgency }}</span>
-    </div>
-
-    {% if pathway %}
-      <h3 style="margin-top:6px">{{ pathway.label }}</h3>
-      <p class="small">{{ pathway.description }}</p>
-    {% endif %}
-
-    {% if case.confidence < 55 %}
-      <div class="notice info small" style="margin-bottom:0">
-        We are not certain we have read this correctly. The experts below are a
-        reasonable starting point, and whoever you speak to will work it out
-        with you properly.
-      </div>
-    {% endif %}
-  </div>
-
-  {% if case.human_review_required %}
-    <div class="notice warn">
-      A member of our team will look at this personally as well, so nothing gets
-      missed.
-    </div>
-  {% endif %}
-
-  <h2>Experts who can help</h2>
+  <h1>Experts who can help</h1>
   {% if shortlist %}
     <p class="small muted">
       Experts ordered by how closely they fit what you described.
