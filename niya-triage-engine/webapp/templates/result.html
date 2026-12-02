@@ -102,10 +102,32 @@
           <span class="tiny muted">60 min</span>
         </div>
       </div>
-      <p class="small" style="margin:10px 0 6px">
-        {{ counsellor|strengths }}
-      </p>
-      <p class="tiny muted" style="margin-bottom:12px">
+      {% set bio = item.bio %}
+      {% if bio %}
+        <p class="small bio-headline">{{ bio.headline }}</p>
+        {% if bio.summary %}<p class="small muted" style="margin:0 0 10px">{{ bio.summary }}</p>{% endif %}
+        {% if bio.focus %}
+          <div class="chip-row" aria-label="Areas of focus">
+            {% for topic in bio.focus[:4] %}<span class="chip">{{ topic }}</span>{% endfor %}
+          </div>
+        {% endif %}
+        <details class="bio-more">
+          <summary>More about {{ counsellor.display_name.split(' ')[0] }}</summary>
+          {% for paragraph in bio.paragraphs[:2] %}<p class="small">{{ paragraph }}</p>{% endfor %}
+          {% if bio.works_with %}
+            <p class="tiny" style="margin-bottom:4px"><strong>Often works with</strong></p>
+            <ul class="bio-list">{% for w in bio.works_with %}<li>{{ w }}</li>{% endfor %}</ul>
+          {% endif %}
+          {% if bio.approach %}
+            <p class="tiny" style="margin-bottom:4px"><strong>What working together is like</strong></p>
+            <p class="small">{{ bio.approach }}</p>
+          {% endif %}
+          <a class="backlink" href="/result/{{ case.case_ref }}/expert/{{ counsellor.id }}">Read the full profile</a>
+        </details>
+      {% else %}
+        <p class="small" style="margin:10px 0 6px">{{ counsellor|strengths }}</p>
+      {% endif %}
+      <p class="tiny muted" style="margin:10px 0 12px">
         Speaks {{ counsellor.languages|titles }} ·
         {{ counsellor.timezone }} ·
         {{ counsellor.years_experience }} years experience

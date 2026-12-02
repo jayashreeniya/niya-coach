@@ -32,7 +32,7 @@ from niya_triage.redact import redact_for_audit
 from niya_triage.taxonomy import PATHWAYS
 from niya_triage.tz import known_zones
 
-from . import booking_service, db, notify, payments, roster, settings
+from . import booking_service, bios, db, notify, payments, roster, settings
 from .deps import current_account, home_for, require_account
 from .models import Account, TriageCase, utcnow
 from .security import (
@@ -562,6 +562,9 @@ def result_page(
                 "match_label": (
                     "Strong fit" if band == "strong" else "Fair fit"
                 ),
+                # What the person reads before choosing. None if no bio is on
+                # file, in which case the card falls back to category strengths.
+                "bio": bios.for_counsellor(counsellor_id, counsellor.display_name),
             }
         )
 
@@ -571,6 +574,28 @@ def result_page(
         shortlist=shortlist,
         pathway=PATHWAYS.get(case.pathway),
         emergency=resources_for(account.country or "unknown") if case.safety_blocked else [],
+    )
+
+
+@router.get("/result/{case_ref}/expert/{counsellor_id}", response_class=HTMLResponse)
+def expert_bio(
+    request: Request,
+    case_ref: str,
+    counsellor_id: str,
+    account: Account = Depends(require_account),
+    session: Session = Depends(db.get_session),
+):
+    """Full biography, reachable only for someone offered on this case."""
+    case = _load_case(session, account, case_ref)
+    if case is None or case.safety_blocked or not _was_offered(case, counsellor_id):
+        return RedirectResponse(f"/result/{case_ref}", status_code=303)
+    profile = roster.profile_for(session, counsellor_id)
+    if profile is None or not profile.active:
+        return RedirectResponse(f"/result/{case_ref}", status_code=303)
+    counsellor = roster.to_engine(profile)
+    return _page(
+        request, "expert_bio.html", account, case=case, counsellor=counsellor,
+        bio=bios.for_counsellor(counsellor_id, counsellor.display_name),
     )
 
 

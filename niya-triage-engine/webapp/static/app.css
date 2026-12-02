@@ -730,3 +730,13 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 24px 0; }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+/* Expert bios on the results page and full profile */
+.bio-headline { margin: 10px 0 6px; font-weight: 600; }
+.chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.chip { font-size: 12.5px; padding: 3px 10px; border-radius: 999px; background: var(--purple-pale); color: var(--purple); }
+.bio-more { margin: 0 0 6px; }
+.bio-more summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--purple); padding: 4px 0; }
+.bio-more[open] summary { margin-bottom: 8px; }
+.bio-list { margin: 0 0 10px; padding-left: 18px; font-size: 14px; }
+.bio-quote { margin: 18px 0; padding: 4px 0 4px 14px; border-left: 3px solid var(--purple-pale); font-style: italic; color: #444; }

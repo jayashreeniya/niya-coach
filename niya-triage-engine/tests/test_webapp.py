@@ -700,3 +700,21 @@ def test_the_session_cookie_is_not_readable_from_javascript(client):
     set_cookie = response.headers["set-cookie"]
     assert "HttpOnly" in set_cookie
     assert "SameSite=lax" in set_cookie
+
+
+def test_result_page_shows_bio_and_full_profile_only_for_offered_experts(client):
+    register(client)
+    case_ref = make_case(client)
+
+    page = client.get(f"/result/{case_ref}").text
+    assert "bio-more" in page
+    assert f"/result/{case_ref}/expert/" in page
+
+    link = page.split(f"/result/{case_ref}/expert/")[1].split('"')[0]
+    full = client.get(f"/result/{case_ref}/expert/{link}")
+    assert full.status_code == 200
+    assert "Back to your matches" in full.text
+
+    # An expert who was not offered on this case redirects back to the result.
+    blocked = client.get(f"/result/{case_ref}/expert/NOT-OFFERED")
+    assert blocked.status_code == 303
