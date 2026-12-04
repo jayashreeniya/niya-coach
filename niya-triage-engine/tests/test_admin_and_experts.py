@@ -761,3 +761,57 @@ def test_a_counsellor_the_gates_refused_cannot_be_booked_by_url(client):
     )
     assert posted.status_code == 303
     assert posted.headers["location"] == f"/result/{case_ref}"
+
+
+def test_a_counsellor_must_be_off_the_roster_before_they_can_be_deleted(client):
+    sign_in(client, make_admin(client))
+    ref = onboard(client)["ref"]
+
+    refused = client.post(f"/admin/counsellors/{ref}/delete")
+    assert refused.status_code == 303 and "error=" in refused.headers["location"]
+    with db.session_scope() as session:
+        assert session.scalar(select(CounsellorProfile).where(CounsellorProfile.ref == ref))
+
+    client.post(f"/admin/counsellors/{ref}/toggle")
+    done = client.post(f"/admin/counsellors/{ref}/delete")
+    assert "notice=" in done.headers["location"]
+    with db.session_scope() as session:
+        assert session.scalar(
+            select(CounsellorProfile).where(CounsellorProfile.ref == ref)
+        ) is None
+
+
+def test_report_counts_sessions_and_tracks_pending_after_a_payout(client):
+    from datetime import datetime, timedelta
+    from webapp.models import Payment
+
+    sign_in(client, make_admin(client))
+    ref = onboard(client)["ref"]
+    now = datetime.utcnow()
+
+    with db.session_scope() as session:
+        owner = session.scalar(select(Account).where(Account.role == "admin"))
+        for index, (offset, status) in enumerate([(-48, "confirmed"), (48, "confirmed")]):
+            booking = Booking(
+                booking_ref=f"RPT-{uuid.uuid4().hex[:8]}", account_id=owner.id,
+                counsellor_id=ref, counsellor_name="Dr. Test Counsellor",
+                slot_id=f"slot-{uuid.uuid4().hex}", status=status,
+                start_utc=now + timedelta(hours=offset),
+                end_utc=now + timedelta(hours=offset, minutes=50),
+                client_timezone="UTC", counsellor_timezone="UTC",
+            )
+            session.add(booking)
+            session.flush()
+            session.add(Payment(
+                booking_id=booking.id, amount_minor=140000,
+                counsellor_fee_minor=100000, platform_fee_minor=40000, status="paid",
+            ))
+
+    page = client.get(f"/admin/reports?counsellor={ref}")
+    assert page.status_code == 200
+    assert "1,000" in page.text  # earned on the one completed session
+
+    client.post("/admin/reports/payout", data={"counsellor_ref": ref, "amount": "400"})
+    page = client.get(f"/admin/reports?counsellor={ref}")
+    assert "Payout recorded" not in page.text  # notice is on the redirect target only
+    assert "400" in page.text and "600" in page.text  # paid out, and pending

@@ -18,11 +18,12 @@ Two constraints carry real weight:
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import List, Optional
 
 from sqlalchemy import (
     Boolean,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -525,6 +526,25 @@ class Payment(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
 
     booking: Mapped[Booking] = relationship(back_populates="payment")
+
+
+class Payout(Base):
+    """Money actually sent to a counsellor. Recorded by an admin, because the
+    transfer itself happens outside this app; this is the ledger of it.
+
+    Keyed by the counsellor's ref rather than a foreign key, so deleting a
+    counsellor keeps the record of what they were paid."""
+
+    __tablename__ = "payouts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    counsellor_ref: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    amount_minor: Mapped[int] = mapped_column(Integer, nullable=False)
+    currency: Mapped[str] = mapped_column(String(8), default="INR", nullable=False)
+    paid_on: Mapped[date] = mapped_column(Date, nullable=False)
+    reference: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    recorded_by: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, nullable=False)
 
 
 class Notification(Base):

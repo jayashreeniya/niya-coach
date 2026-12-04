@@ -35,7 +35,7 @@ from niya_triage.weekly_hours import (
 
 from . import db, roster, settings
 from .deps import require_admin
-from .models import Account, Booking, CounsellorProfile, Payment, join_values
+from .models import Account, Booking, CounsellorProfile, Payment, join_values, Payout, utcnow
 from .security import hash_password, is_valid_email, normalise_email
 from .templating import templates
 
@@ -170,6 +170,8 @@ def dashboard(
         margin_minor=int(earned[2]),
         payout_minor=int(earned[3]),
         currency=settings.SESSION_CURRENCY,
+        notice=request.query_params.get("notice", ""),
+        error=request.query_params.get("error", ""),
     )
 
 
@@ -189,6 +191,150 @@ def bookings(
         request, "admin/bookings.html", account,
         rows=[{"booking": booking, "payment": payment} for booking, payment in rows],
     )
+
+
+# ---------------------------------------------------------------------------
+# Counsellor report: sessions, earnings, payouts
+# ---------------------------------------------------------------------------
+
+
+def _counsellor_report(session: Session, only_ref: Optional[str] = None) -> dict:
+    """Per-counsellor session counts and money.
+
+    * completed - a paid session whose end time has passed (or is marked completed)
+    * open      - a paid, confirmed session that has not finished yet
+    * earned    - the counsellor's fee on completed sessions, from the snapshot
+                  taken at booking time
+    * paid out  - payouts the admin has recorded (see Payout)
+    * pending   - earned minus paid out
+    * upcoming  - fee on open sessions, not yet owed
+    """
+    now = utcnow().replace(tzinfo=None)
+    profiles = {p.ref: p for p in roster.profiles(session, include_inactive=True)}
+
+    query = (
+        select(Booking, Payment)
+        .join(Payment, Payment.booking_id == Booking.id)
+        .order_by(Booking.start_utc.desc())
+    )
+    if only_ref:
+        query = query.where(Booking.counsellor_id == only_ref)
+    rows = session.execute(query).all()
+
+    payout_query = select(Payout).order_by(Payout.paid_on.desc(), Payout.id.desc())
+    if only_ref:
+        payout_query = payout_query.where(Payout.counsellor_ref == only_ref)
+    payouts = session.scalars(payout_query).all()
+
+    summary: dict = {}
+
+    def bucket(ref: str, name: str) -> dict:
+        if ref not in summary:
+            profile = profiles.get(ref)
+            summary[ref] = {
+                "ref": ref,
+                "name": profile.display_name if profile else name,
+                "removed": profile is None,
+                "completed": 0, "open": 0, "cancelled": 0,
+                "earned": 0, "upcoming": 0, "paid_out": 0, "pending": 0,
+            }
+        return summary[ref]
+
+    sessions = []
+    for booking, payment in rows:
+        entry = bucket(booking.counsellor_id, booking.counsellor_name)
+        paid = payment.status == "paid"
+        if booking.status in {"cancelled", "expired"}:
+            if booking.status == "cancelled":
+                entry["cancelled"] += 1
+            state = booking.status
+        elif paid and (booking.status == "completed" or booking.end_utc <= now):
+            entry["completed"] += 1
+            entry["earned"] += payment.counsellor_fee_minor
+            state = "completed"
+        elif paid and booking.status == "confirmed":
+            entry["open"] += 1
+            entry["upcoming"] += payment.counsellor_fee_minor
+            state = "open"
+        else:
+            state = booking.status  # held, unpaid
+        sessions.append({"booking": booking, "payment": payment, "state": state})
+
+    for payout in payouts:
+        bucket(payout.counsellor_ref, payout.counsellor_ref)["paid_out"] += payout.amount_minor
+
+    # Counsellors with no activity still appear, so the picker and table are complete.
+    for ref, profile in profiles.items():
+        if not only_ref or ref == only_ref:
+            bucket(ref, profile.display_name)
+
+    for entry in summary.values():
+        entry["pending"] = entry["earned"] - entry["paid_out"]
+
+    ordered = sorted(summary.values(), key=lambda item: item["name"].lower())
+    totals = {
+        key: sum(item[key] for item in ordered)
+        for key in ("completed", "open", "earned", "upcoming", "paid_out", "pending")
+    }
+    return {
+        "rows": ordered, "totals": totals, "sessions": sessions,
+        "payouts": payouts, "profiles": list(profiles.values()),
+    }
+
+
+@router.get("/reports", response_class=HTMLResponse)
+def counsellor_report(
+    request: Request,
+    counsellor: str = "",
+    account: Account = Depends(require_admin),
+    session: Session = Depends(db.get_session),
+):
+    ref = counsellor.strip() or None
+    report = _counsellor_report(session, ref)
+    return _page(
+        request, "admin/reports.html", account,
+        selected=ref or "", currency=settings.SESSION_CURRENCY,
+        notice=request.query_params.get("notice", ""),
+        error=request.query_params.get("error", ""),
+        **report,
+    )
+
+
+@router.post("/reports/payout")
+def record_payout(
+    counsellor_ref: str = Form(...),
+    amount: str = Form(...),
+    paid_on: str = Form(""),
+    reference: str = Form(""),
+    account: Account = Depends(require_admin),
+    session: Session = Depends(db.get_session),
+):
+    """Record money actually sent to a counsellor. NIYA moves it by hand; this
+    is the ledger that says how much has gone."""
+    from datetime import date
+
+    back = f"/admin/reports?counsellor={counsellor_ref}"
+    profile = roster.profile_for(session, counsellor_ref)
+    minor = _to_minor(amount)
+    if profile is None or minor is None or minor <= 0:
+        return RedirectResponse(f"{back}&error=Enter+a+valid+amount.", status_code=303)
+    try:
+        when = date.fromisoformat(paid_on) if paid_on else utcnow().date()
+    except ValueError:
+        return RedirectResponse(f"{back}&error=Enter+a+valid+date.", status_code=303)
+
+    session.add(
+        Payout(
+            counsellor_ref=profile.ref,
+            amount_minor=minor,
+            currency=settings.SESSION_CURRENCY,
+            paid_on=when,
+            reference=reference.strip()[:120],
+            recorded_by=account.email[:255],
+        )
+    )
+    session.commit()
+    return RedirectResponse(f"{back}&notice=Payout+recorded.", status_code=303)
 
 
 # ---------------------------------------------------------------------------
@@ -313,6 +459,54 @@ async def update_counsellor(
     _apply(profile, form, fee_minor, price_minor)
     session.commit()
     return RedirectResponse(f"/admin/counsellors/{profile.ref}?saved=1", status_code=303)
+
+
+@router.post("/counsellors/{ref}/delete")
+def delete_counsellor(
+    ref: str,
+    account: Account = Depends(require_admin),
+    session: Session = Depends(db.get_session),
+):
+    """Permanently remove a counsellor who is already off the roster.
+
+    Two guards: they must have been taken off the roster first (so a stray
+    click on a live counsellor cannot remove them), and they must have no
+    upcoming booked session (deleting would strand a client who has paid).
+    Past bookings and payments are kept; they carry the counsellor's name and
+    fee as snapshots, so history and the money reports stay intact.
+    """
+    profile = roster.profile_for(session, ref)
+    if profile is None:
+        return RedirectResponse("/admin", status_code=303)
+    if profile.active:
+        return RedirectResponse(
+            "/admin?error=Take+them+off+the+roster+before+deleting.", status_code=303
+        )
+
+    upcoming = session.scalar(
+        select(func.count(Booking.id)).where(
+            Booking.counsellor_id == profile.ref,
+            Booking.status.in_(("held", "confirmed")),
+            Booking.end_utc > utcnow().replace(tzinfo=None),
+        )
+    )
+    if upcoming:
+        return RedirectResponse(
+            f"/admin?error={profile.display_name.replace(' ', '+')}+has+{upcoming}+upcoming"
+            "+session(s).+Cancel+or+complete+them+first.",
+            status_code=303,
+        )
+
+    login = profile.account
+    name = profile.display_name
+    session.delete(profile)
+    # Remove the counsellor's own login too, but never an admin or client account.
+    if login is not None and login.role == "counsellor":
+        session.delete(login)
+    session.commit()
+    return RedirectResponse(
+        f"/admin?notice={name.replace(' ', '+')}+was+deleted.", status_code=303
+    )
 
 
 @router.post("/counsellors/{ref}/toggle")

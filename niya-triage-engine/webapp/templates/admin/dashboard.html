@@ -5,6 +5,9 @@
 {% block content %}
 <h1>Counsellors</h1>
 
+{% if notice %}<div class="notice ok">{{ notice }}</div>{% endif %}
+{% if error %}<div class="notice error">{{ error }}</div>{% endif %}
+
 <div class="card tight">
   <div class="row between">
     <span class="small muted">On the roster</span>
@@ -84,6 +87,12 @@
       <button class="btn quiet" type="submit">{{ 'Take off roster' if profile.active else 'Put back' }}</button>
     </form>
   </div>
+  {% if not profile.active %}
+  <form method="post" action="/admin/counsellors/{{ profile.ref }}/delete" style="margin:8px 0 0"
+        onsubmit="return confirm('Permanently delete {{ profile.display_name|e }} and their login? This cannot be undone. Past bookings and payments are kept.');">
+    <button class="btn quiet" type="submit" style="color:var(--danger)">Delete permanently</button>
+  </form>
+  {% endif %}
 </div>
 {% else %}
   <div class="card">

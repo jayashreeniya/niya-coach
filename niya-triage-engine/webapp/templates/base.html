@@ -39,6 +39,7 @@
   {% if account.is_admin %}
     <a href="/admin" class="{{ 'active' if active == 'roster' }}">Counsellors</a>
     <a href="/admin/bookings" class="{{ 'active' if active == 'admin_bookings' }}">Sessions</a>
+    <a href="/admin/reports" class="{{ 'active' if active == 'admin_reports' }}">Reports</a>
     <a href="/admin/counsellors/new" class="{{ 'active' if active == 'onboard' }}">Add</a>
   {% elif account.is_counsellor %}
     <a href="/expert" class="{{ 'active' if active == 'schedule' }}">Sessions</a>
