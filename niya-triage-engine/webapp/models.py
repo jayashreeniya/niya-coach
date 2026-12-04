@@ -328,6 +328,23 @@ class CounsellorProfile(Base):
         return {str(key): float(value) for key, value in loaded.items()}
 
     @property
+    def weekly_summary(self) -> str:
+        """e.g. "Mon 8-20 · Sat 10-14 · Sun off" - every day, so weekends show."""
+        from niya_triage.weekly_hours import DAY_KEYS
+
+        week = self.weekly_schedule
+        parts = []
+        for key in DAY_KEYS:
+            windows = week.get(key) or []
+            label = key.capitalize()
+            if not windows:
+                parts.append(f"{label} off")
+            else:
+                spans = ", ".join(f"{start:g}\u2013{end:g}" for start, end in windows)
+                parts.append(f"{label} {spans}")
+        return " \u00b7 ".join(parts)
+
+    @property
     def weekly_schedule(self) -> dict:
         from niya_triage.weekly_hours import loads as load_weekly
 

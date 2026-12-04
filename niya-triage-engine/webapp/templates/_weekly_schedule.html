@@ -10,7 +10,7 @@
     <label class="check schedule-day">
       <input type="checkbox" name="{{ day.key }}_on" value="1"
              {{ 'checked' if day.on }}
-             onchange="this.closest('.schedule-row').classList.toggle('off', !this.checked)">
+             onchange="var r=this.closest('.schedule-row');r.classList.toggle('off', !this.checked);if(this.checked){var i=r.querySelectorAll('.schedule-window')[0].querySelectorAll('input');if(!i[0].value)i[0].value='9';if(!i[1].value)i[1].value='18';}">
       <span>{{ day.label }}</span>
     </label>
     <div class="schedule-windows">
@@ -37,6 +37,15 @@
 {% if errors and errors.working_hours %}
   <p class="field-error">{{ errors.working_hours }}</p>
 {% endif %}
+<script>
+  document.querySelectorAll('.schedule-windows input').forEach(function (el) {
+    el.addEventListener('focus', function () {
+      var row = el.closest('.schedule-row');
+      var box = row.querySelector('input[type=checkbox]');
+      if (!box.checked) { box.checked = true; box.dispatchEvent(new Event('change')); }
+    });
+  });
+</script>
 <p class="hint">
   Untick a day to make it unavailable. Times are a 24-hour clock in whole or
   half hours — 9 to 17.5 means 09:00 to 17:30.

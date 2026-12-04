@@ -343,7 +343,8 @@ input:focus, select:focus, textarea:focus {
 }
 
 .schedule-row.off .schedule-windows input {
-  pointer-events: none;
+  /* Clickable: typing into an off day switches it on (see _weekly_schedule). */
+  cursor: pointer;
 }
 
 .schedule-day {

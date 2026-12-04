@@ -73,7 +73,7 @@
 
   <p class="tiny muted" style="margin:10px 0">
     {{ profile.timezone|zone_label }} ·
-    {{ '%g'|format(profile.working_hours_start) }}:00–{{ '%g'|format(profile.working_hours_end) }}:00 ·
+    {{ profile.weekly_summary }} ·
     {{ profile.language_list|titles }}
     {% if profile.account %}· signs in as {{ profile.account.email }}{% else %}· <span style="color:var(--danger)">no sign-in</span>{% endif %}
   </p>

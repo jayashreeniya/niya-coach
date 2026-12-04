@@ -27,6 +27,7 @@ from email.utils import formataddr
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import settings
@@ -50,6 +51,9 @@ REMINDER_LEAD_TIMES = (
     (timedelta(hours=1), "1 hour"),
     (timedelta(minutes=5), "5 minutes"),
 )
+
+#: Extra email-only reminder, sent to both the client and the counsellor.
+EMAIL_REMINDER_LEAD = (timedelta(minutes=30), "30 minutes")
 
 
 # ---------------------------------------------------------------------------
@@ -213,8 +217,57 @@ If you need to cancel, you can do it from that page.
             )
         )
 
+    # 30-minute email reminder to the client and to the counsellor.
+    lead, label = EMAIL_REMINDER_LEAD
+    send_at = booking.start - lead
+    if send_at > now:
+        queued.append(
+            _queue(
+                session, booking, "email", "reminder", account.email,
+                f"Your session with {booking.counsellor_name} starts in {label}",
+                (
+                    f"A reminder that your session with {booking.counsellor_name} starts "
+                    f"in {label}, at {start_local:%H:%M} ({booking.client_timezone}).\n\n"
+                    f"Connect now opens 5 minutes before:\n"
+                    f"{settings.BASE_URL}/appointments\n\n"
+                    f"Reference {booking.booking_ref}.\n"
+                ),
+                send_at,
+            )
+        )
+        counsellor_email = _counsellor_email(session, booking)
+        if counsellor_email:
+            their_local = local_time(booking.start, booking.counsellor_timezone)
+            queued.append(
+                _queue(
+                    session, booking, "email", "reminder", counsellor_email,
+                    f"Session with {account.full_name or 'your client'} starts in {label}",
+                    (
+                        f"A reminder that your session with "
+                        f"{account.full_name or 'your client'} starts in {label}, at "
+                        f"{their_local:%H:%M} ({booking.counsellor_timezone}).\n\n"
+                        f"Open your sessions to connect:\n"
+                        f"{settings.BASE_URL}/expert\n\n"
+                        f"Reference {booking.booking_ref}.\n"
+                    ),
+                    send_at,
+                )
+            )
+
     session.commit()
     return [item for item in queued if item is not None]
+
+
+def _counsellor_email(session: Session, booking: Booking) -> str:
+    """Login email of the counsellor on this booking, or "" if none is set."""
+    from .models import CounsellorProfile
+
+    profile = session.scalar(
+        select(CounsellorProfile).where(CounsellorProfile.ref == booking.counsellor_id)
+    )
+    if profile is not None and profile.account is not None:
+        return profile.account.email or ""
+    return ""
 
 
 def queue_booking_cancelled(session: Session, booking: Booking, account) -> List[Notification]:

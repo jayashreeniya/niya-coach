@@ -196,6 +196,11 @@ def from_form(form: Dict[str, Any], max_windows: int = 2) -> WeeklyHours:
             except (TypeError, ValueError):
                 continue
             intervals.append((start, end))
+        if not intervals:
+            # Day ticked but times left blank (typical for Saturday/Sunday,
+            # which start unticked with empty boxes). Default rather than
+            # silently saving the day as unavailable.
+            intervals = [(9.0, 18.0)]
         week[key] = intervals
     return week
 
