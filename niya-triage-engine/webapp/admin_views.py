@@ -453,11 +453,15 @@ async def update_counsellor(
 
     login = profile.account
     email_changed = bool(login and requested_email and requested_email != login.email)
-    if email_changed:
+    adding_login = login is None and bool(requested_email)
+    if email_changed or adding_login:
         if not is_valid_email(requested_email):
             errors["email"] = "That does not look like an email address."
         elif session.scalar(
-            select(Account).where(Account.email == requested_email, Account.id != login.id)
+            select(Account).where(
+                Account.email == requested_email,
+                Account.id != (login.id if login else 0),
+            )
         ):
             errors["email"] = "An account with that email already exists."
 
@@ -470,6 +474,27 @@ async def update_counsellor(
         )
 
     _apply(profile, form, fee_minor, price_minor)
+    if adding_login:
+        # Same one-time-password hand-over as onboarding: shown once, not emailed.
+        temporary_password = f"niya-{secrets.token_hex(4)}"
+        new_login = Account(
+            email=requested_email,
+            password_hash=hash_password(temporary_password),
+            full_name=profile.display_name[:120],
+            timezone=profile.timezone,
+            role="counsellor",
+            email_verified=True,
+        )
+        session.add(new_login)
+        session.flush()
+        profile.account_id = new_login.id
+        session.commit()
+        return _page(
+            request, "admin/counsellor_form.html", account,
+            profile=profile, form=_form_from(profile), errors={},
+            created={"ref": profile.ref, "email": requested_email, "password": temporary_password},
+            **_form_options(profile.weekly_schedule),
+        )
     if email_changed:
         old_email = login.email
         login.email = requested_email

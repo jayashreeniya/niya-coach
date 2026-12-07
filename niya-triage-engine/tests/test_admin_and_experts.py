@@ -839,3 +839,19 @@ def test_admin_can_change_a_counsellors_login_email(client):
         assert session.scalar(select(Account).where(Account.email == created["email"])) is None
     portal = TestClient(app, follow_redirects=False)
     sign_in(portal, new_email, created["password"])  # same password, new address
+
+
+def test_admin_can_add_a_login_to_a_counsellor_who_has_none(client):
+    sign_in(client, make_admin(client))
+    ref = onboard(client, email="")["ref"]
+    new_email = _email("added")
+    base = {"display_name": "Dr. Test Counsellor", "counsellor_fee": "1000",
+            "client_price": "1400", "timezone_name": "asia/calcutta", "languages": ["english"],
+            **week_payload(start="8", end="20")}
+
+    done = client.post(f"/admin/counsellors/{ref}", data={**base, "email": new_email})
+    assert done.status_code == 200
+    password = re.search(r"<strong>(niya-[0-9a-f]{8})</strong>", done.text).group(1)
+
+    portal = TestClient(app, follow_redirects=False)
+    sign_in(portal, new_email, password)

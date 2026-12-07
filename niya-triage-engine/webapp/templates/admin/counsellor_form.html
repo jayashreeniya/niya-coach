@@ -71,11 +71,13 @@
           </p>
           {% if errors.email %}<p class="field-error">{{ errors.email }}</p>{% endif %}
         {% else %}
-          <input type="email" value="No sign-in yet" disabled>
+          <input type="email" id="email" name="email" value="{{ form.email or '' }}"
+                 placeholder="ananya@example.com">
           <p class="hint">
-            This counsellor has no login. Creating one after the fact is not
-            wired up yet — see the note in docs/ADMIN_AND_EXPERTS.md.
+            This counsellor has no sign-in yet. Add their email and we will create
+            one and show you a one-time password to pass on.
           </p>
+          {% if errors.email %}<p class="field-error">{{ errors.email }}</p>{% endif %}
         {% endif %}
       </div>
     {% else %}
