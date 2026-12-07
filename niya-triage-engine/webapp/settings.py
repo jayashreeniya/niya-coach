@@ -69,6 +69,12 @@ SESSION_MAX_AGE_DAYS = int(os.environ.get("SESSION_MAX_AGE_DAYS", "14"))
 #: HTTP, so this has to be conditional rather than hardcoded.
 SESSION_COOKIE_SECURE = _flag("SESSION_COOKIE_SECURE", IS_PRODUCTION)
 
+#: Load the fictional starter counsellors from data/counsellors.json on boot.
+#: On by default for local development, off in production: otherwise every
+#: restart re-adds any starter counsellor an admin has deleted. Set
+#: SEED_DEMO_ROSTER=1 to force it on.
+SEED_DEMO_ROSTER = _flag("SEED_DEMO_ROSTER", not IS_PRODUCTION)
+
 #: Rate limiting for sign-in, to make credential stuffing expensive.
 LOGIN_MAX_ATTEMPTS = int(os.environ.get("LOGIN_MAX_ATTEMPTS", "8"))
 LOGIN_LOCKOUT_MINUTES = int(os.environ.get("LOGIN_LOCKOUT_MINUTES", "15"))

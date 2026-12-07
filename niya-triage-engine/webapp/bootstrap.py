@@ -21,7 +21,16 @@ logger = logging.getLogger("niya.triage.bootstrap")
 
 
 def seed_roster(session: Session) -> int:
-    """Load the starter roster into an empty database."""
+    """Load the starter roster into an empty database - and only an empty one.
+
+    Without the emptiness check this re-inserted any starter counsellor an admin
+    had deleted, on every restart. In production it does not run at all unless
+    SEED_DEMO_ROSTER is set.
+    """
+    if not settings.SEED_DEMO_ROSTER:
+        return 0
+    if roster.count(session) > 0:
+        return 0
     added = roster.seed_from_file(session)
     if added:
         logger.info("seeded %s counsellors into an empty roster", added)

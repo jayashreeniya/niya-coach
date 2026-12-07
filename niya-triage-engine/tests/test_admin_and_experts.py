@@ -855,3 +855,18 @@ def test_admin_can_add_a_login_to_a_counsellor_who_has_none(client):
 
     portal = TestClient(app, follow_redirects=False)
     sign_in(portal, new_email, password)
+
+
+def test_a_deleted_starter_counsellor_is_not_reseeded_on_restart():
+    from webapp import bootstrap
+
+    with db.session_scope() as session:
+        starter = session.scalars(select(CounsellorProfile).limit(1)).first()
+        assert starter is not None  # the roster is not empty
+        ref = starter.ref
+        session.delete(starter)
+    with db.session_scope() as session:
+        bootstrap.seed_roster(session)  # what every boot runs
+        assert session.scalar(
+            select(CounsellorProfile).where(CounsellorProfile.ref == ref)
+        ) is None
