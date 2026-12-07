@@ -186,6 +186,26 @@ If you need to cancel, you can do it from that page.
         )
     )
 
+    # Tell the counsellor straight away too, in their own timezone.
+    coach_email = _counsellor_email(session, booking)
+    if coach_email:
+        client_name = account.full_name or "A client"
+        queued.append(
+            _queue(
+                session, booking, "email", "coach_notice", coach_email,
+                f"New session booked: {client_name}",
+                (
+                    f"{client_name} has booked a session with you.\n\n"
+                    f"  When (your time): {theirs}\n"
+                    f"  Client's time:    {yours}\n"
+                    f"  Reference:        {booking.booking_ref}\n\n"
+                    f"You will get another email 30 minutes before it starts.\n"
+                    f"{settings.BASE_URL}/expert\n"
+                ),
+                now,
+            )
+        )
+
     for lead, label in REMINDER_LEAD_TIMES:
         send_at = booking.start - lead
         if send_at <= now:

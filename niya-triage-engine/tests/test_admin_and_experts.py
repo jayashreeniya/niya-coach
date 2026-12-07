@@ -815,3 +815,27 @@ def test_report_counts_sessions_and_tracks_pending_after_a_payout(client):
     page = client.get(f"/admin/reports?counsellor={ref}")
     assert "Payout recorded" not in page.text  # notice is on the redirect target only
     assert "400" in page.text and "600" in page.text  # paid out, and pending
+
+
+def test_admin_can_change_a_counsellors_login_email(client):
+    sign_in(client, make_admin(client))
+    created = onboard(client)
+    new_email = _email("moved")
+    other = onboard(client)
+
+    page = client.get(f"/admin/counsellors/{created['ref']}")
+    assert created["email"] in page.text
+
+    base = {"display_name": "Dr. Test Counsellor", "counsellor_fee": "1000",
+            "client_price": "1400", "timezone_name": "asia/calcutta", "languages": ["english"],
+            **week_payload(start="8", end="20")}
+    clash = client.post(f"/admin/counsellors/{created['ref']}", data={**base, "email": other["email"]})
+    assert clash.status_code == 400 and "already exists" in clash.text
+
+    ok = client.post(f"/admin/counsellors/{created['ref']}", data={**base, "email": new_email})
+    assert ok.status_code == 303
+    with db.session_scope() as session:
+        assert session.scalar(select(Account).where(Account.email == new_email))
+        assert session.scalar(select(Account).where(Account.email == created["email"])) is None
+    portal = TestClient(app, follow_redirects=False)
+    sign_in(portal, new_email, created["password"])  # same password, new address

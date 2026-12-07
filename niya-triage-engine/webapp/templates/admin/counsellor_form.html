@@ -62,16 +62,21 @@
 
     {% if editing %}
       <div class="field">
-        <label>Sign-in</label>
-        <input type="email" value="{{ form.email or 'No sign-in yet' }}" disabled>
-        <p class="hint">
-          {% if form.email %}
-            They sign in with this address and manage their own password.
-          {% else %}
+        <label for="email">Sign-in email</label>
+        {% if profile and profile.account %}
+          <input type="email" id="email" name="email" value="{{ form.email or '' }}" required>
+          <p class="hint">
+            They sign in with this address, and session reminders go to it. Changing it
+            takes effect immediately; their password stays the same. Tell them about the change.
+          </p>
+          {% if errors.email %}<p class="field-error">{{ errors.email }}</p>{% endif %}
+        {% else %}
+          <input type="email" value="No sign-in yet" disabled>
+          <p class="hint">
             This counsellor has no login. Creating one after the fact is not
             wired up yet — see the note in docs/ADMIN_AND_EXPERTS.md.
-          {% endif %}
-        </p>
+          </p>
+        {% endif %}
       </div>
     {% else %}
       <div class="field">

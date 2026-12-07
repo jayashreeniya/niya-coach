@@ -442,14 +442,27 @@ async def update_counsellor(
 
     data = await request.form()
     form = _counsellor_form_from_request(data)
-    # Email is not editable here; keep whatever login already exists off the form.
+    # The login email is handled separately below, so it is kept out of the
+    # create-time duplicate check (which would reject the counsellor's own address).
+    requested_email = normalise_email(form["email"])
     form["email"] = ""
 
     fee_minor = _to_minor(form["counsellor_fee"])
     price_minor = _to_minor(form["client_price"])
     errors = _validate(session, form, fee_minor, price_minor, existing=profile)
 
+    login = profile.account
+    email_changed = bool(login and requested_email and requested_email != login.email)
+    if email_changed:
+        if not is_valid_email(requested_email):
+            errors["email"] = "That does not look like an email address."
+        elif session.scalar(
+            select(Account).where(Account.email == requested_email, Account.id != login.id)
+        ):
+            errors["email"] = "An account with that email already exists."
+
     if errors:
+        form["email"] = requested_email or (login.email if login else "")
         return _page(
             request, "admin/counsellor_form.html", account,
             profile=profile, form=form, errors=errors, created=None,
@@ -457,6 +470,20 @@ async def update_counsellor(
         )
 
     _apply(profile, form, fee_minor, price_minor)
+    if email_changed:
+        old_email = login.email
+        login.email = requested_email
+        # Reminders already queued for the old address should reach the new one.
+        from .models import Notification
+
+        for note in session.scalars(
+            select(Notification).where(
+                Notification.recipient == old_email,
+                Notification.channel == "email",
+                Notification.status == "queued",
+            )
+        ).all():
+            note.recipient = requested_email
     session.commit()
     return RedirectResponse(f"/admin/counsellors/{profile.ref}?saved=1", status_code=303)
 
